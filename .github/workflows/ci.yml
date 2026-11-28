@@ -1,0 +1,128 @@
+name: CI — API Go + client Flutter
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  api:
+    name: API Go (tests sur PostgreSQL 16)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: textile_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - run: go vet ./...
+      - run: go test -count=1 -v ./...
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/textile_test?sslmode=disable
+      - name: Binaire Windows + Linux
+        run: |
+          VERSION=$(git rev-parse --short HEAD)
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "-s -w -X main.version=$VERSION" -o dist/textile-erp-api.exe ./cmd/api
+          GOOS=linux   GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "-s -w -X main.version=$VERSION" -o dist-linux/textile-erp-api ./cmd/api
+          for d in dist dist-linux; do
+            cp .env.example $d/.env.example
+            cp -r migrations $d/migrations && rm -f $d/migrations/*.go
+            cp ../deploy/* $d/
+          done
+          (cd dist && zip -qr ../textile-erp-api-windows.zip .)
+          (cd dist-linux && tar -czf ../textile-erp-api-linux.tar.gz .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: api
+          path: |
+            server/textile-erp-api-windows.zip
+            server/textile-erp-api-linux.tar.gz
+
+  flutter-test:
+    name: Flutter analyse + tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test
+
+  android:
+    name: APK Android (tablettes atelier)
+    needs: flutter-test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - name: Générer le projet Android
+        run: |
+          flutter create --platforms=android --project-name textile_erp --org tn.textile.erp .
+          rm -f test/widget_test.dart
+          # HTTP sur le LAN de l'usine : permission Internet + trafic en clair autorisé
+          sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application android:usesCleartextTraffic="true"#' android/app/src/main/AndroidManifest.xml
+      - run: flutter build apk --release
+      - run: mv build/app/outputs/flutter-apk/app-release.apk textile-erp-android.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: android, path: client/textile-erp-android.apk }
+
+  windows:
+    name: Client Windows (bureaux, magasin)
+    needs: flutter-test
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, cache: true }
+      - run: flutter create --platforms=windows --project-name textile_erp --org tn.textile.erp .
+      - run: flutter build windows --release
+      - run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath textile-erp-windows.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: client/textile-erp-windows.zip }
+
+  release:
+    name: Publier la release "latest"
+    if: github.ref == 'refs/heads/main'
+    needs: [api, android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Dernière version (main)
+          prerelease: true
+          files: |
+            api/textile-erp-api-windows.zip
+            api/textile-erp-api-linux.tar.gz
+            android/textile-erp-android.apk
+            windows/textile-erp-windows.zip

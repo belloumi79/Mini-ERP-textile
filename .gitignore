@@ -1,0 +1,15 @@
+.env
+*.exe
+/server/textile-erp-api
+.dart_tool/
+build/
+client/android/
+client/ios/
+client/linux/
+client/windows/
+client/macos/
+client/web/
+client/.flutter-plugins*
+client/pubspec.lock
+.idea/
+.vscode/

@@ -1,0 +1,124 @@
+// Package api expose l'API REST /api/v1.
+package api
+
+import (
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/belloumi79/Mini-ERP-textile/server/internal/auth"
+	"github.com/gin-gonic/gin"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type Server struct {
+	DB         *pgxpool.Pool
+	Issuer     auth.Issuer
+	RefreshTTL time.Duration
+	Origins    string
+	limiter    *loginLimiter
+}
+
+func New(db *pgxpool.Pool, iss auth.Issuer, refreshTTL time.Duration, origins string) *Server {
+	return &Server{DB: db, Issuer: iss, RefreshTTL: refreshTTL, Origins: origins, limiter: newLoginLimiter()}
+}
+
+const ctxUserID, ctxRole, ctxUsername = "uid", "role", "username"
+
+func (s *Server) Router() *gin.Engine {
+	r := gin.New()
+	r.Use(gin.Logger(), gin.Recovery(), s.cors())
+
+	v1 := r.Group("/api/v1")
+	v1.GET("/health", s.health)
+	v1.POST("/auth/login", s.login)
+	v1.POST("/auth/refresh", s.refresh)
+
+	p := v1.Group("", s.requireAuth())
+	p.POST("/auth/logout", s.logout)
+	p.GET("/auth/me", s.me)
+	p.POST("/auth/change-password", s.changePassword)
+
+	admin := p.Group("", requireRole(auth.RoleAdmin))
+	admin.GET("/users", s.listUsers)
+	admin.POST("/users", s.createUser)
+	admin.PATCH("/users/:id", s.updateUser)
+	admin.POST("/users/:id/reset-password", s.resetPassword)
+
+	p.GET("/audit", requireRole(auth.RoleAdmin, auth.RoleDirection), s.listAudit)
+
+	p.GET("/articles/:id/matrix", s.articleMatrix)
+	p.POST("/articles/:id/variants/generate",
+		requireRole(auth.RoleAdmin, auth.RoleDirection, auth.RoleChefProduction), s.generateVariants)
+
+	for _, res := range resources {
+		s.mountResource(p, res)
+	}
+	return r
+}
+
+func (s *Server) health(c *gin.Context) {
+	if err := s.DB.Ping(c); err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"status": "db_down"})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"status": "ok", "time": time.Now().UTC()})
+}
+
+func (s *Server) requireAuth() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		h := c.GetHeader("Authorization")
+		if !strings.HasPrefix(h, "Bearer ") {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "non_authentifie", "message": "Connexion requise"})
+			return
+		}
+		uid, claims, err := s.Issuer.Parse(strings.TrimPrefix(h, "Bearer "))
+		if err != nil {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "jeton_invalide", "message": "Session expirée"})
+			return
+		}
+		c.Set(ctxUserID, uid)
+		c.Set(ctxRole, claims.Role)
+		c.Set(ctxUsername, claims.Username)
+		c.Next()
+	}
+}
+
+// requireRole laisse passer ADMIN et les rôles listés.
+func requireRole(roles ...string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !hasRole(c, roles) {
+			fail(c, forbidden())
+			return
+		}
+		c.Next()
+	}
+}
+
+func hasRole(c *gin.Context, roles []string) bool {
+	r := c.GetString(ctxRole)
+	if r == auth.RoleAdmin {
+		return true
+	}
+	for _, x := range roles {
+		if x == r {
+			return true
+		}
+	}
+	return false
+}
+
+func userID(c *gin.Context) int64 { return c.GetInt64(ctxUserID) }
+
+func (s *Server) cors() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("Access-Control-Allow-Origin", s.Origins)
+		c.Header("Access-Control-Allow-Headers", "Authorization, Content-Type")
+		c.Header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+		if c.Request.Method == http.MethodOptions {
+			c.AbortWithStatus(http.StatusNoContent)
+			return
+		}
+		c.Next()
+	}
+}
