@@ -6,12 +6,14 @@ import '../widgets/connection_banner.dart';
 import 'audit_screen.dart';
 import 'resource_list_screen.dart';
 import 'users_screen.dart';
+import 'voucher_screen.dart';
 
 class _Entry {
-  const _Entry(this.title, this.icon, this.builder);
+  const _Entry(this.title, this.icon, this.builder, {this.section});
   final String title;
   final IconData icon;
   final Widget Function() builder;
+  final String? section; // titre de section affiché avant l'entrée
 }
 
 IconData _iconFor(String path) => switch (path) {
@@ -26,6 +28,14 @@ IconData _iconFor(String path) => switch (path) {
       'warehouses' => Icons.warehouse,
       'workstations' => Icons.precision_manufacturing,
       'customs-files' => Icons.assured_workload,
+      'stock' => Icons.inventory_2,
+      'stock/lots' => Icons.qr_code_2,
+      'receipts' => Icons.move_to_inbox,
+      'fabric-rolls' => Icons.view_stream,
+      'inventories' => Icons.fact_check,
+      'stock-movements' => Icons.swap_horiz,
+      'customs/clearance' => Icons.balance,
+      'waste-declarations' => Icons.recycling,
       _ => Icons.list,
     };
 
@@ -41,10 +51,18 @@ class _HomeShellState extends State<HomeShell> {
 
   List<_Entry> get _entries {
     final api = ApiClient.instance;
+    ResourceListScreen list(ResourceDef r) => ResourceListScreen(key: ValueKey(r.path), def: r, embedded: true);
     return [
-      for (final r in referentials)
-        _Entry(r.title, _iconFor(r.path), () => ResourceListScreen(key: ValueKey(r.path), def: r, embedded: true)),
-      if (api.hasRole(const ['DIRECTION'])) _Entry('Journal d\'audit', Icons.history, () => const AuditScreen()),
+      for (var i = 0; i < stockScreens.length; i++)
+        _Entry(stockScreens[i].title, _iconFor(stockScreens[i].path), () => list(stockScreens[i]),
+            section: i == 0 ? 'Magasin & douane' : null),
+      if (api.hasRole(const ['MAGASINIER', 'CHEF_PRODUCTION', 'DIRECTION']))
+        _Entry('Bon de sortie / retour', Icons.output, () => const VoucherScreen()),
+      for (var i = 0; i < referentials.length; i++)
+        _Entry(referentials[i].title, _iconFor(referentials[i].path), () => list(referentials[i]),
+            section: i == 0 ? 'Référentiels' : null),
+      if (api.hasRole(const ['DIRECTION']))
+        _Entry('Journal d\'audit', Icons.history, () => const AuditScreen(), section: 'Administration'),
       if (api.hasRole(const [])) _Entry('Utilisateurs', Icons.manage_accounts, () => const UsersScreen()),
     ];
   }
@@ -64,7 +82,13 @@ class _HomeShellState extends State<HomeShell> {
           Text('${user?['role'] ?? ''}', style: Theme.of(context).textTheme.bodySmall),
         ]),
       ),
-      for (var i = 0; i < entries.length; i++)
+      for (var i = 0; i < entries.length; i++) ...[
+        if (entries[i].section != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+            child: Text(entries[i].section!.toUpperCase(),
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(letterSpacing: 1.2)),
+          ),
         ListTile(
           leading: Icon(entries[i].icon),
           title: Text(entries[i].title),
@@ -74,6 +98,7 @@ class _HomeShellState extends State<HomeShell> {
             if (!wide) Navigator.pop(context);
           },
         ),
+      ],
       const Divider(),
       ListTile(
         leading: const Icon(Icons.logout),

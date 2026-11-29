@@ -45,3 +45,18 @@ Une chaîne vide vaut `null`. Codes : 409 doublon / référence utilisée, 400 c
 ## Articles
 | GET | /articles/:id/matrix | connecté | coloris × tailles + variantes |
 | POST | /articles/:id/variants/generate | DIRECTION, CHEF_PRODUCTION | crée les SKU manquants `CODE-COULEUR-TAILLE` (idempotent) |
+
+## Magasin (Phase 2)
+| Méthode | Chemin | Rôle | Description |
+|---|---|---|---|
+| CRUD | /receipts, /receipt-lines, /fabric-rolls, /inventories, /inventory-lines, /waste-declarations | voir README | brouillons ; verrouillés par la base après validation |
+| POST | /receipts/:id/validate | DIRECTION, MAGASINIER | entrée en stock → `{movements, warnings[]}` |
+| POST | /receipts/:id/cancel | idem | brouillon → ANNULE |
+| POST | /stock/vouchers | DIRECTION, MAGASINIER, CHEF_PRODUCTION | `{kind, from_warehouse_id, to_warehouse_id, notes, lines:[{roll_id} \| {material_id, quantity, customs_file_id?, color_id?}]}` ; kind = SORTIE_COUPE, SORTIE_ATELIER, RETOUR, TRANSFERT, CHUTE, CONSOMMATION → `{voucher_number, movements}` |
+| POST | /inventories/:id/snapshot | DIRECTION, MAGASINIER | crée les lignes théoriques |
+| POST | /inventories/:id/validate | idem | toutes lignes comptées → ajustements `{adjustments[]}` |
+| GET | /stock | connecté | `?warehouse_id&material_id&color_id&category&q` |
+| GET | /stock/lots | connecté | idem + `customs_file_id` (stock par dossier DUM) |
+| GET | /stock-movements | connecté | consultation seule, filtres kind, material_id, roll_id, customs_file_id, voucher_number… |
+| GET | /fabric-rolls/:id/history | connecté | mouvements du rouleau |
+| GET | /customs/clearance | connecté | `?customs_file_id&open=true` : importé, reçu, consommé, en stock, chutes, reliquat |

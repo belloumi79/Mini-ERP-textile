@@ -26,6 +26,7 @@ type Resource struct {
 	Order    string   // tri par défaut
 	Write    []string // rôles autorisés en écriture (ADMIN toujours autorisé)
 	NoDelete bool
+	ReadOnly bool // consultation seule (écritures par les points d'accès métier)
 }
 
 var (
@@ -91,12 +92,48 @@ var resources = []Resource{
 		Fields:   []string{"customs_file_id", "material_id", "quantity", "unit", "value", "currency", "hs_code"},
 		Required: []string{"customs_file_id", "material_id", "quantity", "unit"}, Filters: []string{"customs_file_id", "material_id"},
 		Order: "customs_file_id, id", Write: transitRoles},
+	{Path: "waste-declarations", Table: "waste_declarations",
+		Fields:   []string{"customs_file_id", "material_id", "kind", "quantity", "declared_on", "reference", "notes"},
+		Required: []string{"customs_file_id", "material_id", "kind", "quantity"}, Search: []string{"reference"},
+		Filters: []string{"customs_file_id", "material_id", "kind"}, Order: "declared_on DESC, id DESC", Write: transitRoles},
+
+	// Phase 2 : magasin
+	{Path: "receipts", Table: "receipts",
+		Fields:   []string{"number", "receipt_date", "supplier_id", "customs_file_id", "warehouse_id", "notes"},
+		Required: []string{"number", "supplier_id", "warehouse_id"}, Search: []string{"number", "notes"},
+		Filters: []string{"supplier_id", "customs_file_id", "warehouse_id", "status"},
+		Order: "receipt_date DESC, id DESC", Write: storeRoles},
+	{Path: "receipt-lines", Table: "receipt_lines",
+		Fields: []string{"receipt_id", "material_id", "color_id", "lot_number", "quantity_declared", "quantity_received",
+			"customs_file_line_id"},
+		Required: []string{"receipt_id", "material_id", "quantity_declared", "quantity_received"},
+		Filters:  []string{"receipt_id", "material_id"}, Order: "receipt_id, id", Write: storeRoles},
+	{Path: "fabric-rolls", Table: "fabric_rolls",
+		Fields: []string{"roll_number", "material_id", "color_id", "dye_lot", "width_cm", "length_declared_m",
+			"length_measured_m", "weight_declared_kg", "weight_measured_kg", "receipt_line_id"},
+		Required: []string{"roll_number", "material_id", "receipt_line_id"}, Search: []string{"roll_number", "dye_lot"},
+		Filters: []string{"material_id", "color_id", "dye_lot", "warehouse_id", "status", "customs_file_id", "receipt_line_id"},
+		Order: "roll_number", Write: storeRoles},
+	{Path: "inventories", Table: "inventories", Fields: []string{"number", "inventory_date", "warehouse_id", "notes"},
+		Required: []string{"number", "warehouse_id"}, Search: []string{"number"}, Filters: []string{"warehouse_id", "status"},
+		Order: "inventory_date DESC, id DESC", Write: storeRoles},
+	{Path: "inventory-lines", Table: "inventory_lines",
+		Fields:   []string{"inventory_id", "material_id", "color_id", "roll_id", "customs_file_id", "counted_qty"},
+		Required: []string{"inventory_id", "material_id"}, Filters: []string{"inventory_id", "material_id", "roll_id"},
+		Order: "inventory_id, id", Write: storeRoles},
+	{Path: "stock-movements", Table: "stock_movements", ReadOnly: true,
+		Search:  []string{"voucher_number", "notes"},
+		Filters: []string{"kind", "material_id", "color_id", "roll_id", "customs_file_id", "from_warehouse_id", "to_warehouse_id", "document_type", "document_id", "voucher_number"},
+		Order:   "id DESC"},
 }
 
 func (s *Server) mountResource(g *gin.RouterGroup, r Resource) {
 	base := "/" + r.Path
 	g.GET(base, func(c *gin.Context) { s.listResource(c, r) })
 	g.GET(base+"/:id", func(c *gin.Context) { s.getResource(c, r) })
+	if r.ReadOnly {
+		return
+	}
 	w := requireRole(r.Write...)
 	g.POST(base, w, func(c *gin.Context) { s.createResource(c, r) })
 	g.PATCH(base+"/:id", w, func(c *gin.Context) { s.updateResource(c, r) })

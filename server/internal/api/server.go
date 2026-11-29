@@ -51,6 +51,7 @@ func (s *Server) Router() *gin.Engine {
 	p.POST("/articles/:id/variants/generate",
 		requireRole(auth.RoleAdmin, auth.RoleDirection, auth.RoleChefProduction), s.generateVariants)
 
+	s.mountStock(p)
 	for _, res := range resources {
 		s.mountResource(p, res)
 	}

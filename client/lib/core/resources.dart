@@ -10,7 +10,8 @@ class FieldDef {
       this.choices = const [],
       this.refPath,
       this.refLabel = 'code',
-      this.inList = true});
+      this.inList = true,
+      this.editable = true});
 
   final String name;
   final String label;
@@ -20,6 +21,7 @@ class FieldDef {
   final String? refPath; // ressource liée (ex. 'suppliers')
   final String refLabel; // champ affiché pour la référence
   final bool inList;
+  final bool editable; // false = affiché seulement (ex. statut calculé par le serveur)
 
   /// Convertit la saisie texte en valeur JSON (null si vide).
   Object? parse(String raw) {
@@ -53,14 +55,27 @@ class FieldDef {
   }
 }
 
+/// Action métier sur une ligne : POST /<path>/<id>/<suffix>.
+class RowAction {
+  const RowAction(this.label, this.suffix, {this.roles = const [], this.confirm, this.whenStatus});
+  final String label;
+  final String suffix;
+  final List<String> roles;
+  final String? confirm;
+  final String? whenStatus; // visible seulement si row['status'] == whenStatus
+}
+
 class ResourceDef {
   const ResourceDef(this.path, this.title, this.fields,
-      {this.writeRoles = const [], this.filterField});
+      {this.writeRoles = const [], this.filterField, this.readOnly = false, this.actions = const [], this.canDelete = true});
   final String path;
   final String title;
   final List<FieldDef> fields;
   final List<String> writeRoles; // ADMIN toujours autorisé
   final String? filterField; // champ parent (ex. grid_id pour les tailles)
+  final bool readOnly;
+  final List<RowAction> actions;
+  final bool canDelete;
 }
 
 const _prod = ['DIRECTION', 'CHEF_PRODUCTION'];
@@ -99,6 +114,128 @@ const customsFileLines = ResourceDef('customs-file-lines', 'Lignes du dossier', 
   FieldDef('value', 'Valeur', type: FieldType.decimal),
   FieldDef('currency', 'Devise'),
 ], writeRoles: ['DIRECTION', 'TRANSIT'], filterField: 'customs_file_id');
+
+// ---------------------------------------------------------------------
+// Phase 2 : magasin, rouleaux, inventaires, apurement
+// ---------------------------------------------------------------------
+const _stock = ['DIRECTION', 'MAGASINIER'];
+
+const fabricRollFields = [
+  FieldDef('roll_number', 'N° rouleau', required: true),
+  FieldDef('material_id', 'Tissu', type: FieldType.reference, required: true, refPath: 'materials'),
+  FieldDef('color_id', 'Coloris', type: FieldType.reference, refPath: 'colors'),
+  FieldDef('dye_lot', 'Bain'),
+  FieldDef('width_cm', 'Laize (cm)', type: FieldType.decimal),
+  FieldDef('length_declared_m', 'Métrage déclaré', type: FieldType.decimal),
+  FieldDef('length_measured_m', 'Métrage mesuré', type: FieldType.decimal),
+  FieldDef('weight_declared_kg', 'Poids déclaré (kg)', type: FieldType.decimal, inList: false),
+  FieldDef('weight_measured_kg', 'Poids mesuré (kg)', type: FieldType.decimal, inList: false),
+  FieldDef('remaining_m', 'Reste', type: FieldType.decimal, editable: false),
+  FieldDef('warehouse_id', 'Dépôt', type: FieldType.reference, refPath: 'warehouses', editable: false),
+  FieldDef('status', 'Statut', editable: false),
+  FieldDef('receipt_line_id', 'Ligne de réception', type: FieldType.integer, required: true, inList: false),
+];
+
+const receiptRolls = ResourceDef('fabric-rolls', 'Rouleaux', fabricRollFields,
+    writeRoles: _stock, filterField: 'receipt_line_id', actions: [RowAction('Historique', 'history')]);
+
+const receiptLines = ResourceDef('receipt-lines', 'Lignes du bon', [
+  FieldDef('receipt_id', 'Bon', type: FieldType.reference, required: true, refPath: 'receipts', refLabel: 'number'),
+  FieldDef('material_id', 'Matière', type: FieldType.reference, required: true, refPath: 'materials'),
+  FieldDef('color_id', 'Coloris', type: FieldType.reference, refPath: 'colors'),
+  FieldDef('lot_number', 'Lot fournisseur'),
+  FieldDef('quantity_declared', 'Qté déclarée', type: FieldType.decimal, required: true),
+  FieldDef('quantity_received', 'Qté reçue (rouleaux : calculée)', type: FieldType.decimal, required: true),
+], writeRoles: _stock, filterField: 'receipt_id');
+
+const inventoryLines = ResourceDef('inventory-lines', 'Comptage', [
+  FieldDef('inventory_id', 'Inventaire', type: FieldType.reference, required: true, refPath: 'inventories', refLabel: 'number'),
+  FieldDef('material_id', 'Matière', type: FieldType.reference, required: true, refPath: 'materials'),
+  FieldDef('color_id', 'Coloris', type: FieldType.reference, refPath: 'colors'),
+  FieldDef('roll_id', 'Rouleau', type: FieldType.reference, refPath: 'fabric-rolls', refLabel: 'roll_number'),
+  FieldDef('customs_file_id', 'Dossier', type: FieldType.reference, refPath: 'customs-files', refLabel: 'file_number'),
+  FieldDef('theoretical_qty', 'Théorique', type: FieldType.decimal, editable: false),
+  FieldDef('counted_qty', 'Compté', type: FieldType.decimal),
+], writeRoles: _stock, filterField: 'inventory_id');
+
+const stockScreens = <ResourceDef>[
+  ResourceDef('stock', 'Stock par dépôt', [
+    FieldDef('warehouse', 'Dépôt'),
+    FieldDef('material_code', 'Matière'),
+    FieldDef('material_label', 'Désignation'),
+    FieldDef('color', 'Coloris'),
+    FieldDef('quantity', 'Quantité', type: FieldType.decimal),
+    FieldDef('unit', 'Unité'),
+    FieldDef('rolls', 'Rouleaux', type: FieldType.integer),
+  ], readOnly: true),
+  ResourceDef('stock/lots', 'Stock par dossier DUM', [
+    FieldDef('warehouse', 'Dépôt'),
+    FieldDef('material_code', 'Matière'),
+    FieldDef('color', 'Coloris'),
+    FieldDef('file_number', 'Dossier'),
+    FieldDef('dum_number', 'DUM'),
+    FieldDef('quantity', 'Quantité', type: FieldType.decimal),
+    FieldDef('unit', 'Unité'),
+  ], readOnly: true),
+  ResourceDef('receipts', 'Bons d\'entrée', [
+    FieldDef('number', 'N° bon', required: true),
+    FieldDef('receipt_date', 'Date', type: FieldType.date),
+    FieldDef('supplier_id', 'Fournisseur', type: FieldType.reference, required: true, refPath: 'suppliers', refLabel: 'name'),
+    FieldDef('customs_file_id', 'Dossier AT / DUM', type: FieldType.reference, refPath: 'customs-files', refLabel: 'file_number'),
+    FieldDef('warehouse_id', 'Dépôt', type: FieldType.reference, required: true, refPath: 'warehouses'),
+    FieldDef('status', 'Statut', editable: false),
+    FieldDef('notes', 'Notes', inList: false),
+  ], writeRoles: _stock, actions: [
+    RowAction('Valider l\'entrée en stock', 'validate', roles: _stock, whenStatus: 'BROUILLON',
+        confirm: 'Les quantités entrent en stock et le bon devient non modifiable.'),
+    RowAction('Annuler le bon', 'cancel', roles: _stock, whenStatus: 'BROUILLON', confirm: 'Annuler ce brouillon ?'),
+  ]),
+  ResourceDef('fabric-rolls', 'Rouleaux', fabricRollFields,
+      writeRoles: _stock, actions: [RowAction('Historique', 'history')]),
+  ResourceDef('inventories', 'Inventaires', [
+    FieldDef('number', 'N° inventaire', required: true),
+    FieldDef('inventory_date', 'Date', type: FieldType.date),
+    FieldDef('warehouse_id', 'Dépôt', type: FieldType.reference, required: true, refPath: 'warehouses'),
+    FieldDef('status', 'Statut', editable: false),
+    FieldDef('notes', 'Notes', inList: false),
+  ], writeRoles: _stock, actions: [
+    RowAction('Initialiser avec le stock théorique', 'snapshot', roles: _stock, whenStatus: 'EN_COURS'),
+    RowAction('Valider et passer les écarts', 'validate', roles: _stock, whenStatus: 'EN_COURS',
+        confirm: 'Les écarts deviennent des ajustements de stock. L\'inventaire sera clôturé.'),
+  ]),
+  ResourceDef('stock-movements', 'Mouvements', [
+    FieldDef('movement_date', 'Date'),
+    FieldDef('kind', 'Type'),
+    FieldDef('voucher_number', 'N° bon'),
+    FieldDef('material_id', 'Matière', type: FieldType.reference, refPath: 'materials'),
+    FieldDef('roll_id', 'Rouleau', type: FieldType.reference, refPath: 'fabric-rolls', refLabel: 'roll_number'),
+    FieldDef('quantity', 'Quantité', type: FieldType.decimal),
+    FieldDef('from_warehouse_id', 'De', type: FieldType.reference, refPath: 'warehouses'),
+    FieldDef('to_warehouse_id', 'Vers', type: FieldType.reference, refPath: 'warehouses'),
+    FieldDef('customs_file_id', 'Dossier', type: FieldType.reference, refPath: 'customs-files', refLabel: 'file_number'),
+  ], readOnly: true),
+  ResourceDef('customs/clearance', 'Apurement', [
+    FieldDef('file_number', 'Dossier'),
+    FieldDef('dum_number', 'DUM'),
+    FieldDef('clearance_deadline', 'Échéance'),
+    FieldDef('material_code', 'Matière'),
+    FieldDef('imported_qty', 'Importé', type: FieldType.decimal),
+    FieldDef('received_qty', 'Reçu', type: FieldType.decimal),
+    FieldDef('consumed_qty', 'Consommé', type: FieldType.decimal),
+    FieldDef('in_stock_qty', 'En stock', type: FieldType.decimal),
+    FieldDef('waste_qty', 'Chutes décl.', type: FieldType.decimal),
+    FieldDef('remaining_qty', 'Reliquat', type: FieldType.decimal),
+  ], readOnly: true),
+  ResourceDef('waste-declarations', 'Déclarations de chutes', [
+    FieldDef('customs_file_id', 'Dossier', type: FieldType.reference, required: true, refPath: 'customs-files', refLabel: 'file_number'),
+    FieldDef('material_id', 'Matière', type: FieldType.reference, required: true, refPath: 'materials'),
+    FieldDef('kind', 'Nature', type: FieldType.choice, choices: ['CHUTE', 'DECHET', 'REBUT'], required: true),
+    FieldDef('quantity', 'Quantité', type: FieldType.decimal, required: true),
+    FieldDef('declared_on', 'Date', type: FieldType.date),
+    FieldDef('reference', 'Référence'),
+    FieldDef('notes', 'Notes', inList: false),
+  ], writeRoles: ['DIRECTION', 'TRANSIT']),
+];
 
 /// Écrans de premier niveau du menu Référentiels.
 const referentials = <ResourceDef>[
@@ -201,4 +338,7 @@ const childScreens = <String, List<ResourceDef>>{
   'size-grids': [sizeGridItems],
   'articles': [articleColors, bomLines],
   'customs-files': [customsFileLines],
+  'receipts': [receiptLines],
+  'receipt-lines': [receiptRolls],
+  'inventories': [inventoryLines],
 };

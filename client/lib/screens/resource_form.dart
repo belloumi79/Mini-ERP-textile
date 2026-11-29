@@ -36,7 +36,7 @@ class _ResourceFormState extends State<_ResourceForm> {
 
   bool get _isEdit => widget.row != null;
   List<FieldDef> get _fields =>
-      widget.def.fields.where((f) => !widget.fixed.containsKey(f.name)).toList();
+      widget.def.fields.where((f) => f.editable && !widget.fixed.containsKey(f.name)).toList();
 
   @override
   void initState() {

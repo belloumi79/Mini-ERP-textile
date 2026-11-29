@@ -30,7 +30,7 @@ class _ResourceListScreenState extends State<ResourceListScreen> {
   String? _error;
 
   ResourceDef get def => widget.def;
-  bool get _canWrite => ApiClient.instance.hasRole(def.writeRoles);
+  bool get _canWrite => !def.readOnly && ApiClient.instance.hasRole(def.writeRoles);
   List<FieldDef> get _cols =>
       def.fields.where((f) => f.inList && !(widget.parent?.containsKey(f.name) ?? false)).toList();
 
@@ -98,8 +98,74 @@ class _ResourceListScreenState extends State<ResourceListScreen> {
     }
   }
 
-  String _rowTitle(Map<String, dynamic> row) =>
-      '${row['code'] ?? row['file_number'] ?? row['size_code'] ?? row['sku'] ?? '#${row['id']}'}';
+  String _rowTitle(Map<String, dynamic> row) {
+    for (final k in const ['code', 'number', 'roll_number', 'file_number', 'size_code', 'sku']) {
+      if (row[k] != null) return '${row[k]}';
+    }
+    return '#${row['id']}';
+  }
+
+  Future<void> _runAction(RowAction a, Map<String, dynamic> row) async {
+    if (a.suffix == 'history') {
+      Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => ResourceListScreen(
+          def: ResourceDef('${def.path}/${row['id']}/history', 'Historique', const [
+            FieldDef('movement_date', 'Date'),
+            FieldDef('kind', 'Type'),
+            FieldDef('quantity', 'Quantité', type: FieldType.decimal),
+            FieldDef('from', 'De'),
+            FieldDef('to', 'Vers'),
+            FieldDef('voucher_number', 'N° bon'),
+            FieldDef('username', 'Par'),
+          ], readOnly: true),
+          parentLabel: _rowTitle(row),
+        ),
+      ));
+      return;
+    }
+    if (a.confirm != null) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(a.label),
+          content: Text(a.confirm!),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Annuler')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Confirmer')),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    try {
+      final res = await ApiClient.instance.write('POST', '/${def.path}/${row['id']}/${a.suffix}', null, label: a.label);
+      if (!mounted) return;
+      final notes = <String>[];
+      if (res is Map) {
+        for (final w in (res['warnings'] as List? ?? const [])) {
+          final m = w as Map;
+          notes.add('${m['roll_number'] != null ? 'Rouleau ${m['roll_number']} : ' : ''}${m['message']}');
+        }
+        for (final x in (res['adjustments'] as List? ?? const [])) {
+          final m = x as Map;
+          notes.add('${m['roll_number'] ?? m['material']} : ${m['theoretical']} → ${m['counted']} (écart ${m['difference']})');
+        }
+        if (res['lines'] != null) notes.add('${res['lines']} ligne(s) à compter');
+      }
+      await showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+          title: Text(res == null ? 'Mis en attente (hors ligne)' : 'Terminé'),
+          content: SingleChildScrollView(child: Text(notes.isEmpty ? a.label : notes.join('\n'))),
+          actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
+        ),
+      );
+      RefCache.instance.invalidate(def.path);
+      _load();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiClient.describe(e))));
+    }
+  }
 
   Future<void> _edit([Map<String, dynamic>? row]) async {
     if (!_canWrite) return;
@@ -143,6 +209,14 @@ class _ResourceListScreenState extends State<ResourceListScreen> {
 
   Widget _rowMenu(Map<String, dynamic> row) {
     final children = childScreens[def.path] ?? const [];
+    final actions = def.actions
+        .where((a) =>
+            (a.whenStatus == null || row['status'] == a.whenStatus) &&
+            (a.roles.isEmpty || ApiClient.instance.hasRole(a.roles)))
+        .toList();
+    if (row['id'] == null || (children.isEmpty && actions.isEmpty && !_canWrite && def.path != 'articles')) {
+      return const SizedBox.shrink();
+    }
     return PopupMenuButton<String>(
       onSelected: (v) {
         if (v == 'edit') _edit(row);
@@ -154,13 +228,17 @@ class _ResourceListScreenState extends State<ResourceListScreen> {
         for (final c in children) {
           if (v == c.path) _openChild(c, row);
         }
+        for (final a in actions) {
+          if (v == 'action:${a.suffix}') _runAction(a, row);
+        }
       },
       itemBuilder: (_) => [
         if (def.path == 'articles')
           const PopupMenuItem(value: 'matrix', child: Text('Matrice coloris × tailles')),
+        for (final a in actions) PopupMenuItem(value: 'action:${a.suffix}', child: Text(a.label)),
         for (final c in children) PopupMenuItem(value: c.path, child: Text(c.title)),
         if (_canWrite) const PopupMenuItem(value: 'edit', child: Text('Modifier')),
-        if (_canWrite) const PopupMenuItem(value: 'delete', child: Text('Supprimer')),
+        if (_canWrite && def.canDelete) const PopupMenuItem(value: 'delete', child: Text('Supprimer')),
       ],
     );
   }

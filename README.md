@@ -16,7 +16,7 @@ Flutter (Windows/Linux/Android) ──REST/JSON──▶ textile-erp-api.exe (Go
 | Phase | Contenu | État |
 |---|---|---|
 | 1 — Socle | Schéma PostgreSQL complet (5 modules), API Go, JWT + rotation, RBAC, audit automatique, référentiels, client Flutter | ✅ v0.1 |
-| 2 — Stocks & traçabilité | Bons d'entrée, rouleaux, mouvements, inventaires (tables prêtes ; dossiers douane déjà saisissables) | ⏳ |
+| 2 — Stocks & traçabilité | Bons d'entrée validés en stock, rouleaux (déclaré / mesuré, bain, laize), sorties coupe/atelier, retours avec consommation, transferts, chutes, FIFO par dossier DUM, inventaires avec écarts, apurement v2 | ✅ v0.2 |
 | 3 — Production & export | Ordres de coupe, suivi atelier, colisages, apurement (tables + vue `v_customs_clearance` prêtes) | ⏳ |
 | 4 — Recette & déploiement | Données réelles, formation | ⏳ |
 
@@ -58,15 +58,26 @@ Installer le client, ouvrir **Serveur** sur l'écran de connexion et saisir `htt
 En cas de coupure du LAN, un bandeau rouge s'affiche ; les enregistrements faits pendant la coupure sont
 gardés en mémoire et renvoyés automatiquement au retour du réseau.
 
+## Magasin (Phase 2) en bref
+
+1. **Bon d'entrée** (brouillon) → lignes → pour un tissu suivi au rouleau, saisir chaque rouleau (n°, bain, laize, métrage déclaré et mesuré).
+2. **Valider** : un mouvement d'entrée par rouleau (métrage mesuré, sinon déclaré) rattaché au dossier AT/DUM du bon ; alertes si écart > 1 % par rouleau ou > 2 % par ligne. Le bon devient non modifiable.
+3. **Bon de sortie** vers la coupe : un rouleau part entier ; les fournitures sont prélevées en **FIFO par dossier douanier** (le plus ancien d'abord). Stock négatif impossible.
+4. **Retour** : on saisit le métrage rendu ; la différence est enregistrée en **consommation** (base de l'apurement).
+5. **Inventaire** : initialiser (stock théorique par rouleau et par lot), compter, valider : les écarts deviennent des ajustements tracés.
+6. **Apurement** : par dossier et matière — importé, reçu, consommé, en stock, chutes déclarées, reliquat.
+
+Les mouvements de stock ne se modifient ni ne se suppriment jamais : on corrige par une nouvelle écriture.
+
 ## Rôles
 
 | Rôle | Peut modifier |
 |---|---|
 | ADMIN (Admin IT) | tout, utilisateurs |
 | DIRECTION | tous les référentiels, journal d'audit |
-| CHEF_PRODUCTION | articles, grilles, coloris, BOM, matières, chaînes |
-| MAGASINIER | matières, fournisseurs, dépôts |
-| TRANSIT | fournisseurs, dossiers douane (AT / DUM) |
+| CHEF_PRODUCTION | articles, grilles, coloris, BOM, matières, chaînes, sorties / retours de coupe |
+| MAGASINIER | matières, fournisseurs, dépôts, bons d'entrée, rouleaux, sorties, inventaires |
+| TRANSIT | fournisseurs, dossiers douane (AT / DUM), déclarations de chutes |
 
 Tous les rôles connectés peuvent consulter les référentiels. Chaque création / modification / suppression
 est journalisée par PostgreSQL (`audit_log`, en ajout seul, avec l'utilisateur et l'avant/après).
