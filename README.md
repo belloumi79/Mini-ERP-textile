@@ -18,7 +18,7 @@ Flutter (Windows/Linux/Android) ──REST/JSON──▶ textile-erp-api.exe (Go
 | 1 — Socle | Schéma PostgreSQL complet (5 modules), API Go, JWT + rotation, RBAC, audit automatique, référentiels, client Flutter | ✅ v0.1 |
 | 2 — Stocks & traçabilité | Bons d'entrée validés en stock, rouleaux (déclaré / mesuré, bain, laize), sorties coupe/atelier, retours avec consommation, transferts, chutes, FIFO par dossier DUM, inventaires avec écarts, apurement v2 | ✅ v0.2 |
 | 3 — Production & expédition | Commandes par grille et besoins matière (BOM + pertes), ordres de coupe (placement, plis, rendement, bouts de rouleau, paquets), saisie atelier par paquet (douchette), contrôle qualité / rebuts, colisage automatique, expédition avec imputation FIFO sur les dossiers AT, liste de colisage CSV | ✅ v0.3 |
-| 4 — Recette & déploiement | Données réelles, formation | ⏳ |
+| 4 — Recette, déploiement, formation | Outil `textile-erp-tools` (données de démo, mesure de latence), service systemd + NSSM, mise à jour avec sauvegarde préalable et retour arrière, test de restauration, cahier de recette, guides par rôle | ✅ v0.4 (outillage) — recette sur site à faire |
 
 ## Structure
 
@@ -78,6 +78,14 @@ Les mouvements de stock ne se modifient ni ne se suppriment jamais : on corrige 
 5. **Atelier** : écran tablette, on choisit l'étape et on scanne le paquet (entrée chaîne, sortie chaîne, finition, contrôle OK, retouche, rebut). Une étape ne peut jamais dépasser la précédente.
 6. **Expédition** : *Colisage* crée les cartons (poids au prorata pour le dernier) ; *Valider le colisage* vérifie les pièces contrôlées OK disponibles ; *Expédier* exige la déclaration d'export et impute la matière incorporée (nomenclature, consommation nette) sur les dossiers AT en FIFO. Liste de colisage : `GET /shipments/:id/packing-list?format=csv` (Excel).
 7. **Apurement** : importé, reçu, consommé, en stock, **exporté**, chutes déclarées, **reliquat** = importé − exporté − chutes, et **écart de consommation** = consommé − exporté − chutes (positif = perte à justifier).
+
+## Recette et formation (Phase 4)
+
+- `textile-erp-tools seed -url http://serveur:8080 -password …` : base de démonstration (20 articles, ~340 rouleaux, coupe, atelier, 2 expéditions) — **jamais sur la base de production**.
+- `textile-erp-tools bench -url http://serveur:8080 -clients 20 -duration 60s` : mesure p50 / p95 par écran et verdict sur l'exigence < 500 ms.
+- `docs/recette.md` : cahier de recette (cas par module, à signer avant la mise en production).
+- `docs/formation/` : guides magasinier, chef de production, transit, direction, administrateur.
+- `deploy/` : `install-service.ps1` / `install-service.sh` + `textile-erp-api.service`, `backup.*`, `restore-test.*`, `update.ps1` / `update.sh` (sauvegarde avant mise à jour, contrôle de santé, retour arrière automatique).
 
 ## Rôles
 

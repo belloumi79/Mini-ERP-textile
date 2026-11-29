@@ -1,0 +1,22 @@
+# /etc/systemd/system/textile-erp-api.service — serveur Ubuntu/Debian (gratuit)
+[Unit]
+Description=Mini-ERP Textile - API
+After=network-online.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=textile-erp
+Group=textile-erp
+WorkingDirectory=/opt/textile-erp
+EnvironmentFile=/opt/textile-erp/.env
+ExecStart=/opt/textile-erp/textile-erp-api
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

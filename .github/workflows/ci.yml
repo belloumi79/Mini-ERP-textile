@@ -40,10 +40,13 @@ jobs:
           VERSION=$(git rev-parse --short HEAD)
           GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "-s -w -X main.version=$VERSION" -o dist/textile-erp-api.exe ./cmd/api
           GOOS=linux   GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "-s -w -X main.version=$VERSION" -o dist-linux/textile-erp-api ./cmd/api
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "-s -w" -o dist/textile-erp-tools.exe ./cmd/tools
+          GOOS=linux   GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "-s -w" -o dist-linux/textile-erp-tools ./cmd/tools
           for d in dist dist-linux; do
             cp .env.example $d/.env.example
             cp -r migrations $d/migrations && rm -f $d/migrations/*.go
             cp ../deploy/* $d/
+            mkdir -p $d/docs && cp -r ../docs/recette.md ../docs/formation $d/docs/
           done
           (cd dist && zip -qr ../textile-erp-api-windows.zip .)
           (cd dist-linux && tar -czf ../textile-erp-api-linux.tar.gz .)

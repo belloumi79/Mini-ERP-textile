@@ -86,3 +86,10 @@ Une chaîne vide vaut `null`. Codes : 409 doublon / référence utilisée, 400 c
 | POST | /shipments/:id/ready, /unready | idem | contrôle des produits finis disponibles |
 | POST | /shipments/:id/ship | DIRECTION, TRANSIT | exige `export_declaration` → `{imputations, warnings}` |
 | GET | /shipments/:id/packing-list | connecté | JSON ou `?format=csv` |
+
+## Phase 4 — outils de recette (`textile-erp-tools`)
+
+Pas de nouvel endpoint. L'outil passe par l'API existante avec un compte ADMIN :
+
+- `seed` : crée référentiels, dossier AT-DEMO-1, rouleaux, commandes DEMO-*, ordres de coupe, paquets, saisies atelier et 2 expéditions. Refuse de tourner si des commandes DEMO-* existent déjà.
+- `bench` : N clients simultanés appellent `/stock`, `/stock/lots`, `/fabric-rolls?q=`, `/customs/clearance`, `/production/wip`, `/production/daily`, `/customer-orders/:id/matrix`, `/customer-orders/:id/requirements`, `/cutting-orders/:id/yield`, `/audit` ; affiche médiane / p95 / max et sort en code 3 si un p95 dépasse 500 ms.
