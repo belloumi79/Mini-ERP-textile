@@ -250,7 +250,6 @@ const stockScreens = <ResourceDef>[
 // Phase 3 : commandes, coupe, atelier, expéditions
 // ---------------------------------------------------------------------
 const _sales = ['DIRECTION'];
-const _prod = ['DIRECTION', 'CHEF_PRODUCTION'];
 const _ship = ['DIRECTION', 'TRANSIT', 'MAGASINIER'];
 
 const _bundleFields = [
