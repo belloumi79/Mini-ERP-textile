@@ -7,6 +7,7 @@ import '../core/ref_cache.dart';
 import '../core/resources.dart';
 import 'article_matrix_screen.dart';
 import 'resource_form.dart';
+import 'row_screens.dart';
 
 /// Liste générique avec recherche, création, modification, suppression
 /// et accès aux sous-écrans (tailles d'une grille, BOM d'un article…).
@@ -72,8 +73,8 @@ class _ResourceListScreenState extends State<ResourceListScreen> {
       final res = await ApiClient.instance.get('/${def.path}', query) as Map<String, dynamic>;
       if (!mounted) return;
       setState(() {
-        _rows = (res['items'] as List).cast<Map<String, dynamic>>();
-        _total = (res['total'] as num).toInt();
+        _rows = ((res['items'] ?? res['lines']) as List).cast<Map<String, dynamic>>();
+        _total = (res['total'] as num?)?.toInt() ?? _rows.length;
         _loading = false;
       });
     } catch (e) {
@@ -106,6 +107,45 @@ class _ResourceListScreenState extends State<ResourceListScreen> {
   }
 
   Future<void> _runAction(RowAction a, Map<String, dynamic> row) async {
+    if (a.kind == ActionKind.screen) {
+      final builder = rowScreens[a.suffix];
+      if (builder == null) return;
+      await Navigator.of(context).push(MaterialPageRoute(builder: (_) => builder(row)));
+      RefCache.instance.invalidate(def.path);
+      _load();
+      return;
+    }
+    if (a.kind == ActionKind.list) {
+      Navigator.of(context).push(MaterialPageRoute(
+        builder: (_) => ResourceListScreen(
+          def: ResourceDef('${def.path}/${row['id']}/${a.suffix}', a.label, a.fields, readOnly: true),
+          parentLabel: _rowTitle(row),
+        ),
+      ));
+      return;
+    }
+    if (a.kind == ActionKind.info) {
+      try {
+        final res = await ApiClient.instance.get('/${def.path}/${row['id']}/${a.suffix}') as Map<String, dynamic>;
+        if (!mounted) return;
+        await showDialog<void>(
+          context: context,
+          builder: (c) => AlertDialog(
+            title: Text('${a.label} — ${_rowTitle(row)}'),
+            content: SingleChildScrollView(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                for (final e in res.entries.where((e) => e.value != null && e.value is! Map && e.value is! List))
+                  Text('${e.key} : ${e.value}'),
+              ]),
+            ),
+            actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
+          ),
+        );
+      } catch (e) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(ApiClient.describe(e))));
+      }
+      return;
+    }
     if (a.suffix == 'history') {
       Navigator.of(context).push(MaterialPageRoute(
         builder: (_) => ResourceListScreen(
@@ -143,9 +183,17 @@ class _ResourceListScreenState extends State<ResourceListScreen> {
       final notes = <String>[];
       if (res is Map) {
         for (final w in (res['warnings'] as List? ?? const [])) {
-          final m = w as Map;
-          notes.add('${m['roll_number'] != null ? 'Rouleau ${m['roll_number']} : ' : ''}${m['message']}');
+          if (w is Map) {
+            notes.add('${w['roll_number'] != null ? 'Rouleau ${w['roll_number']} : ' : ''}${w['message']}');
+          } else {
+            notes.add('$w');
+          }
         }
+        for (final m in (res['imputations'] as List? ?? const [])) {
+          final x = m as Map;
+          notes.add('${x['material']} : ${x['quantity']} → ${x['file_number'] ?? 'hors dossier'}');
+        }
+        if (res['sizes'] != null) notes.add('${res['sizes']} taille(s) reprises de la commande');
         for (final x in (res['adjustments'] as List? ?? const [])) {
           final m = x as Map;
           notes.add('${m['roll_number'] ?? m['material']} : ${m['theoretical']} → ${m['counted']} (écart ${m['difference']})');
@@ -211,7 +259,7 @@ class _ResourceListScreenState extends State<ResourceListScreen> {
     final children = childScreens[def.path] ?? const [];
     final actions = def.actions
         .where((a) =>
-            (a.whenStatus == null || row['status'] == a.whenStatus) &&
+            a.visibleFor(row) &&
             (a.roles.isEmpty || ApiClient.instance.hasRole(a.roles)))
         .toList();
     if (row['id'] == null || (children.isEmpty && actions.isEmpty && !_canWrite && def.path != 'articles')) {

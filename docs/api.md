@@ -60,3 +60,29 @@ Une chaîne vide vaut `null`. Codes : 409 doublon / référence utilisée, 400 c
 | GET | /stock-movements | connecté | consultation seule, filtres kind, material_id, roll_id, customs_file_id, voucher_number… |
 | GET | /fabric-rolls/:id/history | connecté | mouvements du rouleau |
 | GET | /customs/clearance | connecté | `?customs_file_id&open=true` : importé, reçu, consommé, en stock, chutes, reliquat |
+
+## Production & expédition (Phase 3)
+| Méthode | Chemin | Rôle | Description |
+|---|---|---|---|
+| CRUD | /customer-orders, /customer-order-lines | DIRECTION | lignes verrouillées hors brouillon |
+| POST | /customer-orders/:id/confirm, /draft, /cancel, /close | DIRECTION | transitions de statut |
+| GET/PUT | /customer-orders/:id/matrix | lecture : connecté ; écriture : DIRECTION | grille `{article_id, cells:[{color_id, size_item_id, quantity, unit_price?}]}` ; 0 supprime la ligne |
+| GET | /customer-orders/:id/requirements | connecté | besoin matière (BOM + pertes) vs stock |
+| GET | /customer-orders/:id/progress | connecté | commandé, coupé, OK, rebuts, expédié par SKU |
+| CRUD | /cutting-orders, /cutting-order-sizes | DIRECTION, CHEF_PRODUCTION | verrouillés après lancement (notes exceptées) |
+| POST | /cutting-orders/:id/fill-from-order | idem | reste à couper par taille |
+| POST | /cutting-orders/:id/start | idem | `{coupe_warehouse_id, roll_ids[]}` → `{issued_m, theoretical_m, warnings}` |
+| POST | /cutting-orders/:id/rolls | idem | rouleaux supplémentaires (en coupe) |
+| POST | /cutting-orders/:id/complete | idem | `{rolls:[{roll_id, returned_m, end_bit_m}], sizes:[{size_item_id, cut_qty}], return_warehouse_id, chutes_warehouse_id, bundle_size}` → `{bundles, yield}` |
+| POST | /cutting-orders/:id/close, /cancel | idem | |
+| GET | /cutting-orders/:id/yield, /bundles | connecté | rendement ; paquets avec avancement |
+| GET | /cutting-order-rolls, /cut-bundles, /production-events, /export-imputations | connecté | consultation |
+| POST | /production/events | DIRECTION, CHEF_PRODUCTION | `{bundle_code \| bundle_id, stage, quantity?, workstation_id?, notes?}` ; sans quantité = tout le disponible |
+| DELETE | /production/events/:id | idem | refusé si le flux du paquet devient incohérent |
+| GET | /production/wip | connecté | `?cutting_order_id&order_id&q&open=true` |
+| GET | /production/daily | connecté | `?date=AAAA-MM-JJ` par poste et étape |
+| CRUD | /shipments, /shipment-cartons, /shipment-lines | DIRECTION, TRANSIT, MAGASINIER | colisage verrouillé dès « prête » |
+| POST | /shipments/:id/pack | idem | `{order_line_id, quantity, per_carton, gross_kg?, net_kg?, dimensions_cm?}` |
+| POST | /shipments/:id/ready, /unready | idem | contrôle des produits finis disponibles |
+| POST | /shipments/:id/ship | DIRECTION, TRANSIT | exige `export_declaration` → `{imputations, warnings}` |
+| GET | /shipments/:id/packing-list | connecté | JSON ou `?format=csv` |

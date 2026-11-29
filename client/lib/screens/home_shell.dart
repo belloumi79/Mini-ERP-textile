@@ -7,6 +7,7 @@ import 'audit_screen.dart';
 import 'resource_list_screen.dart';
 import 'users_screen.dart';
 import 'voucher_screen.dart';
+import 'production_screens.dart';
 
 class _Entry {
   const _Entry(this.title, this.icon, this.builder, {this.section});
@@ -36,6 +37,13 @@ IconData _iconFor(String path) => switch (path) {
       'stock-movements' => Icons.swap_horiz,
       'customs/clearance' => Icons.balance,
       'waste-declarations' => Icons.recycling,
+      'customer-orders' => Icons.receipt_long,
+      'cutting-orders' => Icons.content_cut,
+      'production/wip' => Icons.factory,
+      'production/daily' => Icons.today,
+      'shipments' => Icons.local_shipping,
+      'production-events' => Icons.list_alt,
+      'export-imputations' => Icons.account_balance,
       _ => Icons.list,
     };
 
@@ -58,6 +66,11 @@ class _HomeShellState extends State<HomeShell> {
             section: i == 0 ? 'Magasin & douane' : null),
       if (api.hasRole(const ['MAGASINIER', 'CHEF_PRODUCTION', 'DIRECTION']))
         _Entry('Bon de sortie / retour', Icons.output, () => const VoucherScreen()),
+      for (var i = 0; i < productionScreens.length; i++)
+        _Entry(productionScreens[i].title, _iconFor(productionScreens[i].path), () => list(productionScreens[i]),
+            section: i == 0 ? 'Production & expédition' : null),
+      if (api.hasRole(const ['CHEF_PRODUCTION', 'DIRECTION']))
+        _Entry('Saisie atelier (paquets)', Icons.qr_code_scanner, () => const ProductionEventScreen()),
       for (var i = 0; i < referentials.length; i++)
         _Entry(referentials[i].title, _iconFor(referentials[i].path), () => list(referentials[i]),
             section: i == 0 ? 'Référentiels' : null),

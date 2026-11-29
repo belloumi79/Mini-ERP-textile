@@ -17,7 +17,7 @@ Flutter (Windows/Linux/Android) ──REST/JSON──▶ textile-erp-api.exe (Go
 |---|---|---|
 | 1 — Socle | Schéma PostgreSQL complet (5 modules), API Go, JWT + rotation, RBAC, audit automatique, référentiels, client Flutter | ✅ v0.1 |
 | 2 — Stocks & traçabilité | Bons d'entrée validés en stock, rouleaux (déclaré / mesuré, bain, laize), sorties coupe/atelier, retours avec consommation, transferts, chutes, FIFO par dossier DUM, inventaires avec écarts, apurement v2 | ✅ v0.2 |
-| 3 — Production & export | Ordres de coupe, suivi atelier, colisages, apurement (tables + vue `v_customs_clearance` prêtes) | ⏳ |
+| 3 — Production & expédition | Commandes par grille et besoins matière (BOM + pertes), ordres de coupe (placement, plis, rendement, bouts de rouleau, paquets), saisie atelier par paquet (douchette), contrôle qualité / rebuts, colisage automatique, expédition avec imputation FIFO sur les dossiers AT, liste de colisage CSV | ✅ v0.3 |
 | 4 — Recette & déploiement | Données réelles, formation | ⏳ |
 
 ## Structure
@@ -69,15 +69,25 @@ gardés en mémoire et renvoyés automatiquement au retour du réseau.
 
 Les mouvements de stock ne se modifient ni ne se suppriment jamais : on corrige par une nouvelle écriture.
 
+## Production & expédition (Phase 3) en bref
+
+1. **Commande client** : saisie en grille coloris × tailles, puis *Besoins matière* (nomenclature × quantités × (1 + taux de perte)) comparés au stock. *Confirmer* verrouille les lignes.
+2. **Ordre de coupe** : article, coloris, tissu, longueur du placement, plis, surlongueur par pli. *Reprendre les quantités de la commande* propose le reste à couper par taille et le ratio par pli.
+3. **Lancer la coupe** : choix des rouleaux (triés par bain ; alerte si plusieurs bains dans le matelas) → sortie vers la salle de coupe.
+4. **Terminer la coupe** : par rouleau, métrage rendu et bout de rouleau (chute) ; le reste est consommé et imputé au dossier douanier du rouleau. Pièces coupées par taille → **paquets** `OC-xxx-001`… Rendement : théorique (placement × plis), consommé, efficience, mètres par pièce.
+5. **Atelier** : écran tablette, on choisit l'étape et on scanne le paquet (entrée chaîne, sortie chaîne, finition, contrôle OK, retouche, rebut). Une étape ne peut jamais dépasser la précédente.
+6. **Expédition** : *Colisage* crée les cartons (poids au prorata pour le dernier) ; *Valider le colisage* vérifie les pièces contrôlées OK disponibles ; *Expédier* exige la déclaration d'export et impute la matière incorporée (nomenclature, consommation nette) sur les dossiers AT en FIFO. Liste de colisage : `GET /shipments/:id/packing-list?format=csv` (Excel).
+7. **Apurement** : importé, reçu, consommé, en stock, **exporté**, chutes déclarées, **reliquat** = importé − exporté − chutes, et **écart de consommation** = consommé − exporté − chutes (positif = perte à justifier).
+
 ## Rôles
 
 | Rôle | Peut modifier |
 |---|---|
 | ADMIN (Admin IT) | tout, utilisateurs |
 | DIRECTION | tous les référentiels, journal d'audit |
-| CHEF_PRODUCTION | articles, grilles, coloris, BOM, matières, chaînes, sorties / retours de coupe |
+| CHEF_PRODUCTION | articles, grilles, coloris, BOM, matières, chaînes, sorties / retours de coupe, ordres de coupe, saisie atelier |
 | MAGASINIER | matières, fournisseurs, dépôts, bons d'entrée, rouleaux, sorties, inventaires |
-| TRANSIT | fournisseurs, dossiers douane (AT / DUM), déclarations de chutes |
+| TRANSIT | fournisseurs, dossiers douane (AT / DUM), déclarations de chutes, expéditions (colisage, expédition) |
 
 Tous les rôles connectés peuvent consulter les référentiels. Chaque création / modification / suppression
 est journalisée par PostgreSQL (`audit_log`, en ajout seul, avec l'utilisateur et l'avant/après).

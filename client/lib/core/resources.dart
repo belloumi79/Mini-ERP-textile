@@ -56,13 +56,20 @@ class FieldDef {
 }
 
 /// Action métier sur une ligne : POST /<path>/<id>/<suffix>.
+enum ActionKind { post, list, info, screen }
+
 class RowAction {
-  const RowAction(this.label, this.suffix, {this.roles = const [], this.confirm, this.whenStatus});
+  const RowAction(this.label, this.suffix,
+      {this.roles = const [], this.confirm, this.whenStatus, this.kind = ActionKind.post, this.fields = const []});
   final String label;
-  final String suffix;
+  final String suffix; // chemin après /<path>/<id>/ ; pour screen : clé de rowScreens
   final List<String> roles;
   final String? confirm;
-  final String? whenStatus; // visible seulement si row['status'] == whenStatus
+  final String? whenStatus; // visible seulement si row['status'] vaut l'une des valeurs (séparées par ,)
+  final ActionKind kind;
+  final List<FieldDef> fields; // colonnes pour ActionKind.list
+  bool visibleFor(Map<String, dynamic> row) =>
+      whenStatus == null || whenStatus!.split(',').contains('${row['status']}');
 }
 
 class ResourceDef {
@@ -223,8 +230,10 @@ const stockScreens = <ResourceDef>[
     FieldDef('received_qty', 'Reçu', type: FieldType.decimal),
     FieldDef('consumed_qty', 'Consommé', type: FieldType.decimal),
     FieldDef('in_stock_qty', 'En stock', type: FieldType.decimal),
+    FieldDef('exported_qty', 'Exporté (BOM)', type: FieldType.decimal),
     FieldDef('waste_qty', 'Chutes décl.', type: FieldType.decimal),
     FieldDef('remaining_qty', 'Reliquat', type: FieldType.decimal),
+    FieldDef('unjustified_qty', 'Écart conso.', type: FieldType.decimal),
   ], readOnly: true),
   ResourceDef('waste-declarations', 'Déclarations de chutes', [
     FieldDef('customs_file_id', 'Dossier', type: FieldType.reference, required: true, refPath: 'customs-files', refLabel: 'file_number'),
@@ -235,6 +244,169 @@ const stockScreens = <ResourceDef>[
     FieldDef('reference', 'Référence'),
     FieldDef('notes', 'Notes', inList: false),
   ], writeRoles: ['DIRECTION', 'TRANSIT']),
+];
+
+// ---------------------------------------------------------------------
+// Phase 3 : commandes, coupe, atelier, expéditions
+// ---------------------------------------------------------------------
+const _sales = ['DIRECTION'];
+const _prod = ['DIRECTION', 'CHEF_PRODUCTION'];
+const _ship = ['DIRECTION', 'TRANSIT', 'MAGASINIER'];
+
+const _bundleFields = [
+  FieldDef('bundle_code', 'Paquet'),
+  FieldDef('sku', 'SKU'),
+  FieldDef('size_code', 'Taille'),
+  FieldDef('cut_qty', 'Coupé', type: FieldType.integer),
+  FieldDef('entered_qty', 'Entré chaîne', type: FieldType.integer),
+  FieldDef('sewn_qty', 'Sorti chaîne', type: FieldType.integer),
+  FieldDef('finished_qty', 'Fini', type: FieldType.integer),
+  FieldDef('ok_qty', 'OK', type: FieldType.integer),
+  FieldDef('rework_qty', 'Retouches', type: FieldType.integer),
+  FieldDef('reject_qty', 'Rebuts', type: FieldType.integer),
+];
+
+const orderLines = ResourceDef('customer-order-lines', 'Lignes', [
+  FieldDef('order_id', 'Commande', type: FieldType.reference, required: true, refPath: 'customer-orders', refLabel: 'number'),
+  FieldDef('variant_id', 'SKU', type: FieldType.reference, required: true, refPath: 'article-variants', refLabel: 'sku'),
+  FieldDef('quantity', 'Quantité', type: FieldType.integer, required: true),
+  FieldDef('unit_price', 'Prix unitaire', type: FieldType.decimal),
+], writeRoles: _sales, filterField: 'order_id');
+
+const cuttingSizes = ResourceDef('cutting-order-sizes', 'Placement (tailles)', [
+  FieldDef('cutting_order_id', 'Ordre', type: FieldType.reference, required: true, refPath: 'cutting-orders', refLabel: 'number'),
+  FieldDef('size_item_id', 'Taille', type: FieldType.reference, required: true, refPath: 'size-grid-items', refLabel: 'size_code'),
+  FieldDef('ratio', 'Pièces par pli', type: FieldType.integer),
+  FieldDef('planned_qty', 'Prévu', type: FieldType.integer),
+  FieldDef('cut_qty', 'Coupé', type: FieldType.integer, editable: false),
+], writeRoles: _prod, filterField: 'cutting_order_id');
+
+const shipmentCartons = ResourceDef('shipment-cartons', 'Cartons', [
+  FieldDef('shipment_id', 'Expédition', type: FieldType.reference, required: true, refPath: 'shipments', refLabel: 'number'),
+  FieldDef('carton_number', 'N° carton', type: FieldType.integer, required: true),
+  FieldDef('gross_kg', 'Brut (kg)', type: FieldType.decimal),
+  FieldDef('net_kg', 'Net (kg)', type: FieldType.decimal),
+  FieldDef('dimensions_cm', 'Dimensions (cm)'),
+], writeRoles: _ship, filterField: 'shipment_id');
+
+const shipmentLines = ResourceDef('shipment-lines', 'Lignes de colisage', [
+  FieldDef('shipment_id', 'Expédition', type: FieldType.reference, required: true, refPath: 'shipments', refLabel: 'number'),
+  FieldDef('carton_id', 'Carton (id)', type: FieldType.integer),
+  FieldDef('order_line_id', 'Ligne de commande (id)', type: FieldType.integer),
+  FieldDef('variant_id', 'SKU', type: FieldType.reference, required: true, refPath: 'article-variants', refLabel: 'sku'),
+  FieldDef('quantity', 'Quantité', type: FieldType.integer, required: true),
+], writeRoles: _ship, filterField: 'shipment_id');
+
+const productionScreens = <ResourceDef>[
+  ResourceDef('customer-orders', 'Commandes clients', [
+    FieldDef('number', 'N° commande', required: true),
+    FieldDef('customer_id', 'Client', type: FieldType.reference, required: true, refPath: 'customers', refLabel: 'name'),
+    FieldDef('customer_po', 'PO client'),
+    FieldDef('order_date', 'Date', type: FieldType.date),
+    FieldDef('commitment_date', 'Engagement', type: FieldType.date),
+    FieldDef('ship_date', 'Expédition prévue', type: FieldType.date),
+    FieldDef('incoterm', 'Incoterm', inList: false),
+    FieldDef('currency', 'Devise', inList: false),
+    FieldDef('status', 'Statut', editable: false),
+    FieldDef('notes', 'Notes', inList: false),
+  ], writeRoles: _sales, actions: [
+    RowAction('Saisir les quantités (grille)', 'order-matrix', kind: ActionKind.screen),
+    RowAction('Confirmer', 'confirm', roles: _sales, whenStatus: 'BROUILLON',
+        confirm: 'Les lignes deviennent non modifiables et la commande part en production.'),
+    RowAction('Repasser en brouillon', 'draft', roles: _sales, whenStatus: 'CONFIRMEE'),
+    RowAction('Besoins matière', 'requirements', kind: ActionKind.list, fields: [
+      FieldDef('material_code', 'Matière'),
+      FieldDef('material_label', 'Désignation'),
+      FieldDef('unit', 'Unité'),
+      FieldDef('required_qty', 'Besoin', type: FieldType.decimal),
+      FieldDef('stock_qty', 'Stock', type: FieldType.decimal),
+      FieldDef('shortage_qty', 'Manque', type: FieldType.decimal),
+    ]),
+    RowAction('Avancement', 'progress', kind: ActionKind.list, fields: [
+      FieldDef('sku', 'SKU'),
+      FieldDef('ordered_qty', 'Commandé', type: FieldType.integer),
+      FieldDef('cut_qty', 'Coupé', type: FieldType.integer),
+      FieldDef('ok_qty', 'Contrôlé OK', type: FieldType.integer),
+      FieldDef('reject_qty', 'Rebuts', type: FieldType.integer),
+      FieldDef('shipped_qty', 'Expédié', type: FieldType.integer),
+    ]),
+    RowAction('Annuler', 'cancel', roles: _sales, whenStatus: 'BROUILLON,CONFIRMEE', confirm: 'Annuler la commande ?'),
+    RowAction('Clôturer', 'close', roles: _sales, whenStatus: 'CONFIRMEE,EN_PRODUCTION,EXPEDIEE', confirm: 'Clôturer la commande ?'),
+  ]),
+  ResourceDef('cutting-orders', 'Ordres de coupe', [
+    FieldDef('number', 'N° OC', required: true),
+    FieldDef('order_id', 'Commande', type: FieldType.reference, refPath: 'customer-orders', refLabel: 'number'),
+    FieldDef('article_id', 'Article', type: FieldType.reference, required: true, refPath: 'articles'),
+    FieldDef('color_id', 'Coloris', type: FieldType.reference, required: true, refPath: 'colors'),
+    FieldDef('material_id', 'Tissu', type: FieldType.reference, refPath: 'materials'),
+    FieldDef('planned_date', 'Date prévue', type: FieldType.date),
+    FieldDef('marker_length_m', 'Long. placement (m)', type: FieldType.decimal),
+    FieldDef('plies', 'Plis', type: FieldType.integer),
+    FieldDef('ply_allowance_m', 'Surlongueur / pli (m)', type: FieldType.decimal, inList: false),
+    FieldDef('status', 'Statut', editable: false),
+    FieldDef('notes', 'Notes', inList: false),
+  ], writeRoles: _prod, actions: [
+    RowAction('Reprendre les quantités de la commande', 'fill-from-order', roles: _prod, whenStatus: 'PLANIFIE'),
+    RowAction('Lancer la coupe (sortir les rouleaux)', 'cutting-start', roles: _prod, whenStatus: 'PLANIFIE', kind: ActionKind.screen),
+    RowAction('Ajouter des rouleaux', 'cutting-add', roles: _prod, whenStatus: 'EN_COUPE', kind: ActionKind.screen),
+    RowAction('Terminer la coupe', 'cutting-complete', roles: _prod, whenStatus: 'EN_COUPE', kind: ActionKind.screen),
+    RowAction('Rendement', 'yield', kind: ActionKind.info),
+    RowAction('Paquets', 'bundles', kind: ActionKind.list, fields: _bundleFields),
+    RowAction('Clôturer', 'close', roles: _prod, whenStatus: 'COUPE'),
+    RowAction('Annuler', 'cancel', roles: _prod, whenStatus: 'PLANIFIE', confirm: 'Annuler cet ordre de coupe ?'),
+  ]),
+  ResourceDef('production/wip', 'En-cours atelier', [
+    FieldDef('cutting_order', 'OC'),
+    ..._bundleFields,
+    FieldDef('wip_qty', 'En cours', type: FieldType.integer),
+  ], readOnly: true),
+  ResourceDef('production/daily', 'Production du jour', [
+    FieldDef('workstation', 'Poste'),
+    FieldDef('workstation_label', 'Libellé'),
+    FieldDef('stage', 'Étape'),
+    FieldDef('quantity', 'Pièces', type: FieldType.integer),
+    FieldDef('events', 'Saisies', type: FieldType.integer),
+  ], readOnly: true),
+  ResourceDef('shipments', 'Expéditions', [
+    FieldDef('number', 'N° expédition', required: true),
+    FieldDef('customer_id', 'Client', type: FieldType.reference, required: true, refPath: 'customers', refLabel: 'name'),
+    FieldDef('ship_date', 'Date', type: FieldType.date),
+    FieldDef('invoice_number', 'Facture'),
+    FieldDef('export_declaration', 'Décl. export'),
+    FieldDef('transport_mode', 'Transport', type: FieldType.choice, choices: ['ROUTE', 'MER', 'AIR', 'EXPRESS']),
+    FieldDef('container_number', 'Conteneur', inList: false),
+    FieldDef('status', 'Statut', editable: false),
+    FieldDef('notes', 'Notes', inList: false),
+  ], writeRoles: _ship, actions: [
+    RowAction('Colisage : ajouter des cartons', 'pack', roles: _ship, whenStatus: 'PREPARATION', kind: ActionKind.screen),
+    RowAction('Liste de colisage', 'packing-list', kind: ActionKind.list, fields: [
+      FieldDef('carton_number', 'Carton', type: FieldType.integer),
+      FieldDef('order_number', 'Commande'),
+      FieldDef('sku', 'SKU'),
+      FieldDef('quantity', 'Qté', type: FieldType.integer),
+      FieldDef('gross_kg', 'Brut', type: FieldType.decimal),
+      FieldDef('net_kg', 'Net', type: FieldType.decimal),
+    ]),
+    RowAction('Valider le colisage', 'ready', roles: _ship, whenStatus: 'PREPARATION',
+        confirm: 'Contrôle des produits finis disponibles ; le colisage devient non modifiable.'),
+    RowAction('Rouvrir le colisage', 'unready', roles: _ship, whenStatus: 'PRETE'),
+    RowAction('Expédier', 'ship', roles: ['DIRECTION', 'TRANSIT'], whenStatus: 'PRETE',
+        confirm: 'La déclaration d\'export doit être saisie. La matière incorporée sera imputée sur les dossiers AT.'),
+  ]),
+  ResourceDef('production-events', 'Saisies atelier', [
+    FieldDef('event_at', 'Date'),
+    FieldDef('stage', 'Étape'),
+    FieldDef('bundle_id', 'Paquet', type: FieldType.reference, refPath: 'cut-bundles', refLabel: 'bundle_code'),
+    FieldDef('workstation_id', 'Poste', type: FieldType.reference, refPath: 'workstations'),
+    FieldDef('quantity', 'Qté', type: FieldType.integer),
+    FieldDef('notes', 'Notes'),
+  ], readOnly: true),
+  ResourceDef('export-imputations', 'Imputations export', [
+    FieldDef('shipment_id', 'Expédition', type: FieldType.reference, refPath: 'shipments', refLabel: 'number'),
+    FieldDef('customs_file_id', 'Dossier', type: FieldType.reference, refPath: 'customs-files', refLabel: 'file_number'),
+    FieldDef('material_id', 'Matière', type: FieldType.reference, refPath: 'materials'),
+    FieldDef('quantity', 'Quantité', type: FieldType.decimal),
+  ], readOnly: true),
 ];
 
 /// Écrans de premier niveau du menu Référentiels.
@@ -341,4 +513,7 @@ const childScreens = <String, List<ResourceDef>>{
   'receipts': [receiptLines],
   'receipt-lines': [receiptRolls],
   'inventories': [inventoryLines],
+  'customer-orders': [orderLines],
+  'cutting-orders': [cuttingSizes],
+  'shipments': [shipmentCartons, shipmentLines],
 };

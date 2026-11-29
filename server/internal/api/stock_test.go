@@ -155,7 +155,8 @@ func TestPhase2Stock(t *testing.T) {
 			near(t, "reçu", m["received_qty"], 298.5)
 			near(t, "consommé", m["consumed_qty"], 68)
 			near(t, "en stock", m["in_stock_qty"], 230.5)
-			near(t, "reliquat", m["remaining_qty"], 232)
+			near(t, "reliquat (rien exporté)", m["remaining_qty"], 300)
+			near(t, "consommation non justifiée", m["unjustified_qty"], 68)
 		case "BTN":
 			near(t, "boutons en stock hors chutes", m["in_stock_qty"], 975)
 		}

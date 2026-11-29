@@ -52,6 +52,7 @@ func (s *Server) Router() *gin.Engine {
 		requireRole(auth.RoleAdmin, auth.RoleDirection, auth.RoleChefProduction), s.generateVariants)
 
 	s.mountStock(p)
+	s.mountProduction(p)
 	for _, res := range resources {
 		s.mountResource(p, res)
 	}
