@@ -14,7 +14,7 @@ install -m 0644 "$HERE/poste/textile-erp.png" "$ROOT/usr/share/icons/hicolor/256
 
 # Dépendances : bibliothèques système utilisées par le bundle -> paquets Debian
 LIBS=$(find "$ROOT/opt/textile-erp-poste" -type f \( -name textile_erp -o -name '*.so*' \) -exec ldd {} + 2>/dev/null \
-  | awk '/=> \//{print $3}' | grep -v "$ROOT" | sort -u || true)
+  | awk '/=> \//{print $3}' | grep -v "$ROOT" | grep -E '^(/usr)?/lib/(x86_64-linux-gnu|aarch64-linux-gnu)/' | sort -u || true)
 PKGS=""
 for l in $LIBS; do
   r=$(readlink -f "$l")
