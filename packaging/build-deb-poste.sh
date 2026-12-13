@@ -13,11 +13,19 @@ install -m 0644 "$HERE/poste/textile-erp.desktop" "$ROOT/usr/share/applications/
 install -m 0644 "$HERE/poste/textile-erp.png" "$ROOT/usr/share/icons/hicolor/256x256/apps/"
 
 # Dépendances : bibliothèques système utilisées par le bundle -> paquets Debian
-DEPS=$(find "$ROOT/opt/textile-erp-poste" -type f \( -name textile_erp -o -name '*.so*' \) -exec ldd {} + 2>/dev/null \
-  | awk '/=> \//{print $3}' | grep -v "$ROOT" | sort -u \
-  | xargs -r dpkg -S 2>/dev/null | cut -d: -f1 | sort -u \
-  | grep -v -E '^(libc6|libgcc-s1|libstdc\+\+6)$' \
-  | sed -E 's/^(.*)t64$/\1t64 | \1/' | paste -sd, - | sed 's/,/, /g')
+LIBS=$(find "$ROOT/opt/textile-erp-poste" -type f \( -name textile_erp -o -name '*.so*' \) -exec ldd {} + 2>/dev/null \
+  | awk '/=> \//{print $3}' | grep -v "$ROOT" | sort -u || true)
+PKGS=""
+for l in $LIBS; do
+  r=$(readlink -f "$l")
+  pkg=""
+  for cand in "$l" "$r" "/usr${l#/usr}" "${l#/usr}" "/usr${r#/usr}" "${r#/usr}"; do
+    pkg=$(dpkg -S "$cand" 2>/dev/null | head -1 | cut -d: -f1) && [ -n "$pkg" ] && break
+  done
+  [ -n "$pkg" ] && PKGS="$PKGS $pkg"
+done
+DEPS=$(printf '%s\n' $PKGS | sort -u | grep -v -E '^(libc6|libgcc-s1|libstdc\+\+6)$' \
+  | sed -E 's/^(.*)t64$/\1t64 | \1/' | paste -sd, - | sed 's/,/, /g' || true)
 echo "Dépendances détectées : $DEPS"
 SIZE=$(du -sk "$ROOT" --exclude=DEBIAN | cut -f1)
 cat > "$ROOT/DEBIAN/control" <<EOT
