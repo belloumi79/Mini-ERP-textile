@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Mini-ERP Textile
+GenericName=Gestion de production textile
+Comment=Magasin, coupe, atelier, expéditions et apurement Loi 72
+Exec=/opt/textile-erp-poste/textile_erp
+Icon=textile-erp
+Terminal=false
+Categories=Office;
+Keywords=ERP;textile;douane;stock;

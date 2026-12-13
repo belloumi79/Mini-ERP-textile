@@ -1,0 +1,23 @@
+# Service installé par le paquet textile-erp-serveur (.deb)
+[Unit]
+Description=Mini-ERP Textile - API
+After=network-online.target postgresql.service
+Wants=network-online.target
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=textile-erp
+Group=textile-erp
+WorkingDirectory=/opt/textile-erp
+EnvironmentFile=/etc/textile-erp/textile-erp.env
+ExecStart=/opt/textile-erp/textile-erp-api
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

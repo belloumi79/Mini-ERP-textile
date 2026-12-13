@@ -1,0 +1,5 @@
+#!/bin/sh
+set -e
+if [ -d /run/systemd/system ]; then systemctl stop textile-erp-api >/dev/null 2>&1 || true; fi
+if [ "$1" = "remove" ] && [ -d /run/systemd/system ]; then systemctl disable textile-erp-api >/dev/null 2>&1 || true; fi
+exit 0

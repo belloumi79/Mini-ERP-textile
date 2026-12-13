@@ -1,0 +1,9 @@
+#!/bin/sh
+# La base de données et les sauvegardes ne sont JAMAIS supprimées (justificatifs douaniers).
+set -e
+if [ -d /run/systemd/system ]; then systemctl daemon-reload >/dev/null 2>&1 || true; fi
+if [ "$1" = "purge" ]; then
+  rm -rf /etc/textile-erp /opt/textile-erp/premier-acces.txt
+  getent passwd textile-erp >/dev/null && deluser --system textile-erp >/dev/null 2>&1 || true
+fi
+exit 0

@@ -1,0 +1,4 @@
+# Mini-ERP Textile : sauvegarde quotidienne à 22:00 (30 jours conservés) et test de restauration le 1er du mois.
+# Copie chiffrée externe : ajoutez EXTERNAL=/mnt/nas ERP_BACKUP_KEY='votre-cle' au début de la première commande.
+PGHOST=/var/run/postgresql
+0 22 * * * postgres DB_USER=postgres DIR=/var/backups/textile-erp /opt/textile-erp/backup.sh >> /var/backups/textile-erp/sauvegarde.log 2>&1

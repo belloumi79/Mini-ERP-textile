@@ -1,0 +1,96 @@
+#!/bin/sh
+# Installation en double-clic : crée la base, la configuration, le service et la sauvegarde quotidienne.
+set -e
+[ "$1" = "configure" ] || exit 0
+
+ETC=/etc/textile-erp
+ENV=$ETC/textile-erp.env
+DIR=/opt/textile-erp
+INFO=$DIR/premier-acces.txt
+rnd() { head -c 96 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c "$1"; }
+psql_pg() { runuser -u postgres -- psql -h /var/run/postgresql -v ON_ERROR_STOP=1 -tA "$@"; }
+
+getent group textile-erp >/dev/null || addgroup --system textile-erp >/dev/null
+getent passwd textile-erp >/dev/null || adduser --system --ingroup textile-erp --home "$DIR" --no-create-home textile-erp >/dev/null
+install -d -m 0750 -o root -g textile-erp "$ETC"
+install -d -m 0750 -o postgres -g postgres /var/backups/textile-erp
+
+if [ ! -f "$ENV" ]; then
+  # PostgreSQL vient d'être installé : on attend qu'il réponde
+  if [ -d /run/systemd/system ]; then systemctl start postgresql >/dev/null 2>&1 || true; fi
+  if ! runuser -u postgres -- pg_isready -q -h /var/run/postgresql && command -v pg_ctlcluster >/dev/null 2>&1; then
+    for v in $(ls /etc/postgresql 2>/dev/null); do pg_ctlcluster "$v" main start >/dev/null 2>&1 || true; done
+  fi
+  i=0; until runuser -u postgres -- pg_isready -q -h /var/run/postgresql; do
+    i=$((i+1)); [ $i -gt 30 ] && { echo "PostgreSQL ne répond pas" >&2; exit 1; }; sleep 1; done
+
+  DBPW=$(rnd 24); JWT=$(rnd 48); ADMPW=$(rnd 4)-$(rnd 4)-$(rnd 4)
+  if [ "$(psql_pg -c "SELECT 1 FROM pg_roles WHERE rolname='erp_app'")" = "1" ]; then
+    psql_pg -c "ALTER ROLE erp_app LOGIN PASSWORD '$DBPW'" >/dev/null
+  else
+    psql_pg -c "CREATE ROLE erp_app LOGIN PASSWORD '$DBPW'" >/dev/null
+  fi
+  NOUVELLE_BASE=oui
+  if [ "$(psql_pg -c "SELECT 1 FROM pg_database WHERE datname='textile_erp'")" = "1" ]; then
+    NOUVELLE_BASE=non
+  else
+    runuser -u postgres -- createdb -h /var/run/postgresql -O erp_app -E UTF8 -T template0 textile_erp
+    psql_pg -d textile_erp -c "ALTER SCHEMA public OWNER TO erp_app" >/dev/null
+  fi
+
+  umask 027
+  cat > "$ENV" <<EOT
+# Généré à l'installation du paquet textile-erp-serveur. Ne pas diffuser.
+PORT=8080
+DATABASE_URL=postgres://erp_app:$DBPW@localhost:5432/textile_erp?sslmode=disable
+JWT_SECRET=$JWT
+ACCESS_TOKEN_MINUTES=15
+REFRESH_TOKEN_MINUTES=10080
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=$ADMPW
+MIGRATIONS_DIR=
+ALLOWED_ORIGINS=*
+EOT
+  chown root:textile-erp "$ENV"; chmod 0640 "$ENV"
+
+  IP=$(hostname -I 2>/dev/null | awk '{print $1}')
+  GRP=sudo; getent group sudo >/dev/null || GRP=adm
+  {
+    echo "MINI-ERP TEXTILE LOI 72 : PREMIER ACCÈS"
+    echo "======================================="
+    echo
+    echo "Adresse du serveur à saisir sur les postes et tablettes :"
+    echo "    http://${IP:-ADRESSE-DU-SERVEUR}:8080"
+    echo "(donnez une adresse IP fixe à ce serveur sur la box / le routeur)"
+    echo
+    if [ "$NOUVELLE_BASE" = "oui" ]; then
+      echo "Compte administrateur :"
+      echo "    identifiant  : admin"
+      echo "    mot de passe : $ADMPW"
+      echo "Changez-le après la première connexion, puis créez un compte nominatif par personne."
+    else
+      echo "La base textile_erp existait déjà : les comptes existants sont conservés."
+    fi
+    echo
+    echo "Sauvegarde : tous les jours à 22:00 dans /var/backups/textile-erp (voir /etc/cron.d/textile-erp)."
+    echo "Configuration : /etc/textile-erp/textile-erp.env"
+    echo "Supprimez ce fichier une fois le mot de passe noté et changé."
+  } > "$INFO"
+  chown root:"$GRP" "$INFO"; chmod 0640 "$INFO"
+fi
+
+if command -v ufw >/dev/null 2>&1; then
+  for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do
+    ufw allow from "$net" to any port 8080 proto tcp >/dev/null 2>&1 || true
+  done
+fi
+
+if [ -d /run/systemd/system ]; then
+  systemctl daemon-reload
+  systemctl enable textile-erp-api >/dev/null 2>&1 || true
+  systemctl restart textile-erp-api
+  i=0; until curl -fsS http://localhost:8080/api/v1/health >/dev/null 2>&1; do
+    i=$((i+1)); [ $i -gt 30 ] && { echo "Mini-ERP : l'API ne répond pas, voir : journalctl -u textile-erp-api" >&2; break; }; sleep 1; done
+fi
+echo "Mini-ERP Textile installé. Premier accès : $INFO"
+exit 0

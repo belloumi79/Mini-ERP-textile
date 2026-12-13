@@ -1,0 +1,13 @@
+#!/bin/sh
+# Avant une mise à jour : sauvegarde complète de la base (en plus de la sauvegarde quotidienne).
+set -e
+if [ "$1" = "upgrade" ] && command -v pg_dump >/dev/null 2>&1; then
+  mkdir -p /var/backups/textile-erp && chown postgres:postgres /var/backups/textile-erp
+  F=/var/backups/textile-erp/avant-maj_$(date +%F_%H%M%S).dump
+  if runuser -u postgres -- pg_dump -h /var/run/postgresql -F c -Z 6 -f "$F" textile_erp; then
+    echo "Mini-ERP : sauvegarde avant mise à jour -> $F"
+  else
+    echo "Mini-ERP : ATTENTION, sauvegarde avant mise à jour impossible" >&2
+  fi
+fi
+exit 0

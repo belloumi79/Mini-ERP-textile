@@ -35,7 +35,22 @@ docs/api.md        liste des points d'accès
 ## Télécharger
 
 Chaque push sur `main` publie la release **latest** :
-`textile-erp-api-windows.zip` (serveur), `textile-erp-windows.zip` (postes bureau), `textile-erp-android.apk` (tablettes).
+`textile-erp-api-windows.zip` (serveur), `textile-erp-windows.zip` (postes bureau), `textile-erp-android.apk` (tablettes),
+`textile-erp-serveur_amd64.deb` (serveur Ubuntu/Debian) et `textile-erp-poste_amd64.deb` (postes Ubuntu/Debian).
+
+## Installation en double-clic (Ubuntu / Debian, recommandé)
+
+1. **Serveur** : double-cliquer sur `textile-erp-serveur_amd64.deb` (ou `sudo apt install ./textile-erp-serveur_amd64.deb`).
+   Le paquet installe PostgreSQL, crée la base `textile_erp` et l'utilisateur `erp_app` avec un mot de passe aléatoire,
+   génère `/etc/textile-erp/textile-erp.env` (secret JWT aléatoire), démarre le service `textile-erp-api`,
+   ouvre le port 8080 au réseau local (ufw) et planifie la sauvegarde quotidienne à 22:00 (`/var/backups/textile-erp`).
+   L'adresse du serveur et le mot de passe `admin` sont dans `/opt/textile-erp/premier-acces.txt`
+   (lanceur « Mini-ERP Textile – Serveur (premier accès) » dans le menu).
+2. **Postes** : double-cliquer sur `textile-erp-poste_amd64.deb`. « Mini-ERP Textile » apparaît dans le menu des applications.
+3. **Mise à jour** : installer le nouveau `.deb` par-dessus. Une sauvegarde `avant-maj_*.dump` est faite avant.
+4. **Désinstallation** : la base et les sauvegardes ne sont jamais supprimées (justificatifs douaniers).
+
+Paquets prévus pour Ubuntu 24.04 LTS (64 bits). Sur Ubuntu 22.04, utiliser plutôt `sudo apt install ./fichier.deb`.
 
 ## Installation du serveur (Windows Server)
 
