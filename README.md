@@ -50,7 +50,7 @@ Chaque push sur `main` publie la release **latest** :
 3. **Mise à jour** : installer le nouveau `.deb` par-dessus. Une sauvegarde `avant-maj_*.dump` est faite avant.
 4. **Désinstallation** : la base et les sauvegardes ne sont jamais supprimées (justificatifs douaniers).
 
-Paquets prévus pour Ubuntu 24.04 LTS (64 bits). Sur Ubuntu 22.04, utiliser plutôt `sudo apt install ./fichier.deb`.
+Paquets testés pour Ubuntu 24.04 LTS (64 bits). Le paquet serveur fonctionne aussi sur Ubuntu 22.04 et Debian 12/13 ; le paquet poste demande Ubuntu 24.04 ou plus récent.
 
 ## Installation du serveur (Windows Server)
 

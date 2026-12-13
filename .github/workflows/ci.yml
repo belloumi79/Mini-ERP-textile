@@ -106,6 +106,9 @@ jobs:
         working-directory: client
     steps:
       - uses: actions/checkout@v4
+      - name: unzip (requis par flutter-action, absent de l'image Windows récente)
+        shell: pwsh
+        run: if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) { choco install unzip -y --no-progress }
       - uses: subosito/flutter-action@v2
         with: { channel: stable, cache: true }
       - run: flutter create --platforms=windows --project-name textile_erp --org tn.textile.erp .
@@ -117,7 +120,8 @@ jobs:
   linux:
     name: Client Linux (.deb poste de travail)
     needs: flutter-test
-    runs-on: ubuntu-latest
+    # Ubuntu 24.04 LTS : cible des postes, et clang 18 compatible avec flutter_secure_storage
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: client
