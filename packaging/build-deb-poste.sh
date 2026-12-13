@@ -35,6 +35,8 @@ Section: misc
 Priority: optional
 Architecture: ${ARCH:-amd64}
 Depends: libc6, libstdc++6${DEPS:+, $DEPS}
+Replaces: textile-erp-serveur (<< 0.4.10)
+Breaks: textile-erp-serveur (<< 0.4.10)
 Installed-Size: $SIZE
 Maintainer: Karim BELLOUMI <189566538+belloumi79@users.noreply.github.com>
 Homepage: https://github.com/belloumi79/Mini-ERP-textile

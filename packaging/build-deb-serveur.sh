@@ -14,7 +14,7 @@ install -m 0644 "$SRC/create-database.sql" "$SRC/.env.example" "$ROOT/opt/textil
 install -m 0644 "$HERE/serveur/textile-erp-api.service" "$ROOT/lib/systemd/system/"
 install -m 0644 "$HERE/serveur/textile-erp.cron" "$ROOT/etc/cron.d/textile-erp"
 install -m 0644 "$HERE/serveur/textile-erp-serveur.desktop" "$ROOT/usr/share/applications/"
-install -m 0644 "$HERE/poste/textile-erp.png" "$ROOT/usr/share/icons/hicolor/256x256/apps/"
+install -m 0644 "$HERE/poste/textile-erp.png" "$ROOT/usr/share/icons/hicolor/256x256/apps/textile-erp-serveur.png"
 for s in preinst postinst prerm postrm; do install -m 0755 "$HERE/serveur/$s" "$ROOT/DEBIAN/"; done
 echo /etc/cron.d/textile-erp > "$ROOT/DEBIAN/conffiles"
 SIZE=$(du -sk "$ROOT" --exclude=DEBIAN | cut -f1)

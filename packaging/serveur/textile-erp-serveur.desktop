@@ -3,6 +3,6 @@ Type=Application
 Name=Mini-ERP Textile – Serveur (premier accès)
 Comment=Adresse du serveur et identifiants administrateur
 Exec=xdg-open /opt/textile-erp/premier-acces.txt
-Icon=textile-erp
+Icon=textile-erp-serveur
 Terminal=false
 Categories=Office;
